@@ -98,7 +98,7 @@ class InterpretadorGemini:
         self,
         api_key: str,
         modelo: str = "gemini-3.8-flash",
-        timeout: float = 8,
+        timeout: float = 30,
         fallback_model: str | None = None,
     ) -> None:
         if not api_key.strip():
@@ -120,7 +120,7 @@ class InterpretadorGemini:
     def from_environment(
         cls, api_key: str, modelo: str = "gemini-3.8-flash"
     ) -> InterpretadorGemini:
-        timeout_text = os.getenv("GEMINI_TIMEOUT", "8").strip()
+        timeout_text = os.getenv("GEMINI_TIMEOUT", "30").strip()
         try:
             timeout = float(timeout_text)
         except ValueError as erro:
@@ -192,11 +192,27 @@ class InterpretadorGemini:
                 texto = resposta_api["candidates"][0]["content"]["parts"][0]["text"]
                 intencao = json.loads(texto)
                 return intencao_para_comando(intencao)
-            except (KeyError, IndexError, TypeError, json.JSONDecodeError):
+            except (
+                KeyError,
+                IndexError,
+                TypeError,
+                json.JSONDecodeError,
+            ) as erro:
+                print(
+                    f"[ERRO GEMINI]: model={modelo}, "
+                    f"timeout={self.timeout:g}s, "
+                    f"{type(erro).__name__}: {erro}"
+                )
                 ultimo_erro = ErroGemini(
                     "Nao foi possivel extrair uma intencao estruturada da resposta Gemini."
                 )
             except ErroGemini as erro:
+                causa = erro.__cause__ or erro
+                print(
+                    f"[ERRO GEMINI]: model={modelo}, "
+                    f"timeout={self.timeout:g}s, "
+                    f"{type(causa).__name__}: {causa}"
+                )
                 ultimo_erro = erro
 
         raise ErroGemini("Todos os modelos Gemini configurados falharam.") from ultimo_erro
@@ -235,8 +251,16 @@ class InterpretadorGemini:
                     f"API Gemini respondeu HTTP {codigo}."
                 ) from erro
             except (URLError, TimeoutError, OSError, HTTPException) as erro:
+                timeout_ocorreu = isinstance(erro, TimeoutError) or (
+                    isinstance(erro, URLError)
+                    and isinstance(erro.reason, TimeoutError)
+                )
+                if timeout_ocorreu and tentativa == 0:
+                    time.sleep(1.5)
+                    continue
                 raise ErroGemini(
-                    f"Nao foi possivel acessar a API Gemini: {erro}"
+                    "Nao foi possivel acessar a API Gemini "
+                    f"(model={modelo}, timeout={self.timeout:g}s): {erro}"
                 ) from erro
             except (json.JSONDecodeError, UnicodeDecodeError) as erro:
                 raise ErroGemini(

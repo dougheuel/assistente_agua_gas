@@ -356,3 +356,18 @@ class Database:
             ),
             "ultimo_pedido": ultimo_pedido,
         }
+
+    def buscar_ultimo_pedido_confirmado(
+        self, cliente_id: str
+    ) -> dict[str, Any] | None:
+        with self._conectar() as conexao:
+            return conexao.execute(
+                """
+                SELECT id, total, status
+                FROM pedidos
+                WHERE cliente_id = %s AND status = 'confirmado'
+                ORDER BY criado_em DESC, id DESC
+                LIMIT 1
+                """,
+                (cliente_id,),
+            ).fetchone()

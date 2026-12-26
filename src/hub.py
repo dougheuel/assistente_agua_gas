@@ -28,6 +28,62 @@ def _normalizar_sem_acentos(texto: str) -> str:
     )
 
 
+def _normalizar_resposta_curta(texto: str) -> str:
+    normalizado = _normalizar_sem_acentos(texto)
+    palavras = "".join(
+        caractere if caractere.isalnum() or caractere.isspace() else " "
+        for caractere in normalizado
+    )
+    return " ".join(palavras.split())
+
+
+RESPOSTAS_VASILHAME_SIM = {
+    "sim",
+    "tenho",
+    "possuo",
+    "com casco",
+    "com vasilhame",
+    "tenho casco",
+    "tenho o casco",
+    "tenho casco vazio",
+    "tenho o casco vazio",
+    "tenho botijao",
+    "tenho o botijao",
+    "tenho botijao vazio",
+    "tenho o botijao vazio",
+    "tenho galao",
+    "tenho o galao",
+    "tenho galao vazio",
+    "tenho o galao vazio",
+    "tenho vasilhame",
+    "tenho o vasilhame",
+    "tenho vasilhame vazio",
+    "tenho o vasilhame vazio",
+    "sim tenho",
+    "sim tenho casco",
+    "sim tenho botijao",
+    "sim tenho galao",
+    "sim tenho vasilhame",
+    "tenho sim",
+}
+RESPOSTAS_VASILHAME_NAO = {
+    "nao",
+    "nao tenho",
+    "nao tenho casco",
+    "nao tenho o casco",
+    "nao tenho botijao",
+    "nao tenho o botijao",
+    "nao tenho galao",
+    "nao tenho o galao",
+    "nao tenho vasilhame",
+    "nao tenho o vasilhame",
+    "sem casco",
+    "sem vasilhame",
+    "sem botijao",
+    "sem galao",
+}
+
+
 class PersistenciaPedidos(Protocol):
     def salvar_pedido(
         self, cliente_id: str, pedido: Pedido, catalogo: Catalogo
@@ -36,6 +92,11 @@ class PersistenciaPedidos(Protocol):
 
     def buscar_memoria_cliente(self, cliente_id: str) -> dict[str, Any] | None:
         """Retorna endereco padrao e ultimo pedido confirmado do cliente."""
+
+    def buscar_ultimo_pedido_confirmado(
+        self, cliente_id: str
+    ) -> dict[str, Any] | None:
+        """Retorna numero, total e status do ultimo pedido confirmado."""
 
 
 class InterpretadorIntencoes(Protocol):
@@ -104,21 +165,18 @@ class SessaoAtendimento:
         if not self.pedido.itens:
             return "Adicione ao menos um produto antes de confirmar."
         if self.tem_vasilhame_pendente(catalogo):
-            return (
-                "Confirme se possui botijao/galao vazio para troca: "
-                "responda 'casco sim' ou 'casco nao'."
-            )
+            return "Você tem botijão ou galão vazio para trocar? Pode responder sim ou não."
         if not self.pedido.endereco:
-            return "Informe o endereco com 'endereco <rua e numero>'."
+            return "Qual é o endereço para entrega, incluindo rua e número?"
         if not self.pedido.forma_pagamento:
-            return "Informe a forma com 'pagamento <forma>'."
+            return "Como você prefere pagar: Pix, dinheiro ou cartão?"
         if (
             self.pedido.forma_pagamento.casefold() == "dinheiro"
             and not self.pedido.troco_definido
         ):
             return (
                 "Vai precisar de troco? Informe 'troco <valor>' "
-                "ou 'sem_troco' antes de confirmar."
+                "ou diga que não precisa."
             )
         if (
             self.pedido.forma_pagamento.casefold() == "dinheiro"
@@ -151,7 +209,7 @@ class SessaoAtendimento:
             "Comandos: catalogo; adicionar <produto_id> <quantidade> "
             "[com_casco|sem_vasilhame]; casco <sim|nao>; "
             "endereco <texto>; pagamento <forma>; troco <valor>; "
-            "sem_troco; resumo; confirmar; cancelar. "
+            "sem_troco; resumo; status; confirmar; cancelar. "
             "Se nao informar o casco no item, perguntarei antes de confirmar. "
             "Clientes com historico podem usar 'usar endereco salvo' ou 'repetir'."
         )
@@ -219,22 +277,21 @@ class SessaoAtendimento:
                 "botijao" if produto.categoria == "gas" else "galao"
             )
             resposta += (
-                f" Antes de fechar, voce possui o {nome_recipiente} vazio "
-                "para troca? "
-                "Responda 'casco sim' ou 'casco nao'."
+                f" Você tem o {nome_recipiente} vazio para trocar? "
+                "Pode responder sim ou não."
             )
         return resposta
 
     def _definir_endereco(self, endereco: str) -> str:
         if not endereco:
-            return "Informe o endereco, por exemplo: endereco Rua A, 123."
+            return "Qual é o endereço para entrega, incluindo rua e número?"
         self.pedido.endereco = endereco
         return f"Endereco registrado: {endereco}."
 
     def _definir_pagamento(self, argumento: str, catalogo: Catalogo) -> str:
         partes = argumento.split()
         if not partes:
-            return "Informe a forma, por exemplo: pagamento pix."
+            return "Como você prefere pagar: Pix, dinheiro ou cartão?"
 
         forma = partes[0]
         forma_normalizada = _normalizar_sem_acentos(forma)
@@ -251,13 +308,13 @@ class SessaoAtendimento:
                 self.pedido.troco_definido = False
                 return self._definir_sem_troco()
             if complemento:
-                return "Use 'pagamento dinheiro troco <valor>' ou 'sem_troco'."
+                return "Para dinheiro, diga se precisa de troco e qual valor."
             self.pedido.forma_pagamento = "dinheiro"
             self.pedido.troco_para = None
             self.pedido.troco_definido = False
             return (
-                "Pagamento em dinheiro registrado. Vai precisar de troco? "
-                "Informe 'troco <valor>' ou 'sem_troco'."
+                "Pagamento em dinheiro anotado. Vai precisar de troco? "
+                "Se sim, diga para quanto; se não, me avise."
             )
 
         self.pedido.forma_pagamento = argumento.strip()
@@ -270,12 +327,12 @@ class SessaoAtendimento:
             self.pedido.forma_pagamento is None
             or self.pedido.forma_pagamento.casefold() != "dinheiro"
         ):
-            return "Primeiro informe 'pagamento dinheiro' para registrar o troco."
+            return "Para registrar o troco, primeiro escolha pagamento em dinheiro."
         valor_texto = argumento.strip().replace("R$", "").strip().replace(",", ".")
         try:
             troco_para = Decimal(valor_texto).quantize(Decimal("0.01"))
         except InvalidOperation:
-            return "Informe um valor valido, por exemplo: troco 150."
+            return "Não consegui identificar o valor do troco. Pode informar o valor?"
         if not troco_para.is_finite() or troco_para <= 0:
             return "O valor do troco deve ser maior que zero."
         total = self.pedido.calcular_total(catalogo)
@@ -291,26 +348,21 @@ class SessaoAtendimento:
             self.pedido.forma_pagamento is None
             or self.pedido.forma_pagamento.casefold() != "dinheiro"
         ):
-            return "Informe 'pagamento dinheiro' antes de confirmar o troco."
+            return "Primeiro escolha pagamento em dinheiro para confirmar o troco."
         self.pedido.troco_para = None
         self.pedido.troco_definido = True
         return "Certo, registrei que nao precisa de troco."
 
     def _definir_vasilhame(self, resposta: str, catalogo: Catalogo) -> str:
         if not self.tem_vasilhame_pendente(catalogo):
-            return "Nao ha recipiente aguardando confirmacao de vasilhame."
-        resposta_normalizada = _normalizar_sem_acentos(resposta.strip())
-        if resposta_normalizada in {"sim", "tenho", "possuo", "com_casco"}:
+            return "Não há recipiente aguardando confirmação de troca."
+        resposta_normalizada = _normalizar_resposta_curta(resposta)
+        if resposta_normalizada in RESPOSTAS_VASILHAME_SIM:
             possui_vasilhame = True
-        elif resposta_normalizada in {
-            "nao",
-            "nao tenho",
-            "sem casco",
-            "sem_vasilhame",
-        }:
+        elif resposta_normalizada in RESPOSTAS_VASILHAME_NAO:
             possui_vasilhame = False
         else:
-            return "Responda 'casco sim' se possui ou 'casco nao' se nao possui."
+            return "Você tem o recipiente vazio para trocar? Pode responder sim ou não."
 
         for item in self.pedido.itens:
             if (
@@ -347,7 +399,7 @@ class SessaoAtendimento:
             ]
         )
         if self.tem_vasilhame_pendente(catalogo):
-            linhas.append("Falta confirmar se possui botijao/galao vazio para troca.")
+            linhas.append("Você tem botijão ou galão vazio para trocar?")
         if (
             self.pedido.forma_pagamento is not None
             and _normalizar_sem_acentos(self.pedido.forma_pagamento) == "dinheiro"
@@ -391,6 +443,11 @@ class HubDeAtendimento:
             if sessao is None:
                 return "Nao existe pedido ativo para cancelar."
             return self._cancelar(cliente_id, sessao, texto)
+
+        if comando == "status":
+            if sessao is not None:
+                sessao.registrar_mensagem_cliente(texto)
+            return self._consultar_status(cliente_id)
 
         saudacao = None
         if sessao is None:
@@ -485,6 +542,7 @@ class HubDeAtendimento:
             "sem_troco",
             "casco",
             "resumo",
+            "status",
             "confirmar",
             "cancelar",
             "repetir",
@@ -511,25 +569,22 @@ class HubDeAtendimento:
             return f"pagamento {forma}"
 
         if sessao is not None and sessao.tem_vasilhame_pendente(self.catalogo):
-            respostas_sim = {
-                "sim",
-                "tenho",
-                "possuo",
-                "com casco",
-                "com_casco",
-            }
-            respostas_nao = {
-                "nao",
-                "nao tenho",
-                "sem casco",
-                "sem_vasilhame",
-            }
-            resposta = _normalizar_sem_acentos(texto).strip()
-            if resposta in respostas_sim:
+            resposta = _normalizar_resposta_curta(texto)
+            if resposta in RESPOSTAS_VASILHAME_SIM:
                 return "casco sim"
-            if resposta in respostas_nao:
+            if resposta in RESPOSTAS_VASILHAME_NAO:
                 return "casco nao"
         return None
+
+    def _consultar_status(self, cliente_id: str) -> str:
+        pedido = self.persistencia.buscar_ultimo_pedido_confirmado(cliente_id)
+        if pedido is None:
+            return "Ainda não encontrei um pedido confirmado para você."
+        return (
+            f"Seu último pedido confirmado é o #{pedido['id']}, "
+            f"no total de R$ {Decimal(pedido['total']):.2f}. "
+            f"Status atual: {pedido['status']}."
+        )
 
     @staticmethod
     def _com_saudacao(resposta: str, saudacao: str | None) -> str:

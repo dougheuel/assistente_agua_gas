@@ -113,6 +113,29 @@ class DatabaseTests(unittest.TestCase):
         self.assertIsNone(memoria)
         self.assertEqual(conexao.consultas[0][1], ("novo",))
 
+    def test_busca_ultimo_pedido_confirmado_para_status(self) -> None:
+        conexao = ConexaoFake(
+            [
+                ResultadoFake(
+                    linha={
+                        "id": 19,
+                        "total": Decimal("122.50"),
+                        "status": "confirmado",
+                    }
+                )
+            ]
+        )
+        banco = Database(dsn="postgresql://localhost/teste")
+
+        with patch.object(banco, "_conectar", return_value=conexao):
+            pedido = banco.buscar_ultimo_pedido_confirmado("cliente-7")
+
+        self.assertEqual(pedido["id"], 19)
+        self.assertEqual(pedido["total"], Decimal("122.50"))
+        self.assertEqual(pedido["status"], "confirmado")
+        self.assertIn("status = 'confirmado'", conexao.consultas[0][0])
+        self.assertEqual(conexao.consultas[0][1], ("cliente-7",))
+
 
 if __name__ == "__main__":
     unittest.main()

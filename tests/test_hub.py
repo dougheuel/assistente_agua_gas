@@ -43,6 +43,18 @@ class PersistenciaFake:
     def buscar_memoria_cliente(self, cliente_id):
         return self.memoria.get(cliente_id)
 
+    def buscar_ultimo_pedido_confirmado(self, cliente_id):
+        for pedido_id, (salvo_id, pedido, catalogo) in reversed(
+            list(enumerate(self.pedidos, start=1))
+        ):
+            if salvo_id == cliente_id and pedido.status == "confirmado":
+                return {
+                    "id": pedido_id,
+                    "total": pedido.calcular_total(catalogo),
+                    "status": pedido.status,
+                }
+        return None
+
 
 class InterpretadorFake:
     def __init__(self) -> None:
@@ -121,6 +133,65 @@ class HubTests(unittest.TestCase):
 
         self.assertEqual(interpretador.chamadas, 0)
 
+    def test_frase_tenho_o_casco_confirma_sem_adicionar_outro_item(self):
+        interpretador = InterpretadorFake()
+        hub = HubDeAtendimento(
+            self.catalogo, self.persistencia, interpretador
+        )
+        hub.processar_mensagem("ana", "adicionar gas_p13 1")
+
+        resposta = hub.processar_mensagem("ana", "tenho o casco")
+
+        pedido = hub._sessoes["ana"].pedido
+        self.assertIn("recipiente vazio para troca", resposta)
+        self.assertEqual(len(pedido.itens), 1)
+        self.assertEqual(pedido.itens[0].quantidade, 1)
+        self.assertTrue(pedido.itens[0].possui_vasilhame)
+        self.assertEqual(interpretador.chamadas, 0)
+
+    def test_variacoes_de_resposta_sobre_casco_sao_tratadas_localmente(self):
+        for resposta, possui_vasilhame in (
+            ("tenho botijao", True),
+            ("sim tenho", True),
+            ("tenho sim", True),
+            ("não tenho vasilhame", False),
+            ("sem casco", False),
+            ("sem vasilhame", False),
+        ):
+            with self.subTest(resposta=resposta):
+                hub = HubDeAtendimento(
+                    self.catalogo, self.persistencia, InterpretadorFake()
+                )
+                hub.processar_mensagem("ana", "adicionar gas_p13 1")
+
+                hub.processar_mensagem("ana", resposta)
+
+                item = hub._sessoes["ana"].pedido.itens[0]
+                self.assertEqual(item.quantidade, 1)
+                self.assertIs(item.possui_vasilhame, possui_vasilhame)
+                self.assertEqual(hub.interpretador.chamadas, 0)
+
+    def test_status_consulta_ultimo_pedido_confirmado_sem_sessao_ativa(self):
+        self.hub.processar_mensagem(
+            "ana", "adicionar agua_20l 1 com_casco"
+        )
+        self.hub.processar_mensagem("ana", "endereco Rua A, 10")
+        self.hub.processar_mensagem("ana", "pagamento pix")
+        self.hub.processar_mensagem("ana", "confirmar")
+
+        resposta = self.hub.processar_mensagem("ana", "status")
+
+        self.assertIn("#1", resposta)
+        self.assertIn("R$ 12.00", resposta)
+        self.assertIn("Status atual: confirmado", resposta)
+        self.assertEqual(self.hub.clientes_ativos, [])
+
+    def test_status_sem_pedido_confirmado_retorna_mensagem_amigavel(self):
+        resposta = self.hub.processar_mensagem("cliente-novo", "status")
+
+        self.assertIn("não encontrei um pedido confirmado", resposta)
+        self.assertEqual(self.hub.clientes_ativos, [])
+
     def test_comando_local_aceita_acento_e_dois_pontos(self):
         self.hub.processar_mensagem("ana", "endereço: Rua São João, 12")
 
@@ -196,7 +267,7 @@ class HubTests(unittest.TestCase):
 
         resposta = self.hub.processar_mensagem("ana", "confirmar")
 
-        self.assertIn("casco", resposta)
+        self.assertIn("botijão ou galão", resposta)
         self.assertEqual(self.hub.clientes_ativos, ["ana"])
         self.assertEqual(self.persistencia.pedidos, [])
 
@@ -223,7 +294,7 @@ class HubTests(unittest.TestCase):
 
         self.assertIn("galao vazio", resposta)
         bloqueio = self.hub.processar_mensagem("ana", "confirmar")
-        self.assertIn("botijao/galao", bloqueio)
+        self.assertIn("botijão ou galão", bloqueio)
 
         self.hub.processar_mensagem("ana", "casco nao")
         self.hub.processar_mensagem("ana", "confirmar")

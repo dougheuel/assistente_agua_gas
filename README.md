@@ -32,9 +32,10 @@ ultimas falas da sessao, que podem incluir endereco e forma de pagamento; nao
 envie dados de cartao ou outras informacoes que nao queira compartilhar com o
 Google. Veja a
 [documentacao oficial da API Gemini](https://ai.google.dev/api/generate-content).
-`GEMINI_TIMEOUT` configura o limite por requisicao em segundos (padrao: `8`).
-Respostas HTTP 429/503 recebem uma unica nova tentativa apos 1,5 segundo;
-`GEMINI_FALLBACK_MODEL` pode definir outro modelo a tentar se o principal falhar.
+`GEMINI_TIMEOUT` configura o limite por requisicao em segundos (padrao: `30`).
+Respostas HTTP 429/503 e timeouts recebem uma unica nova tentativa apos
+1,5 segundo; `GEMINI_FALLBACK_MODEL` pode definir outro modelo a tentar se o
+principal falhar. O log `[ERRO GEMINI]` informa o modelo e o timeout usados.
 
 ## Executar
 
@@ -52,6 +53,7 @@ ana: endereco Rua A, 123
 ana: pagamento pix
 ana: resumo
 ana: confirmar
+ana: status
 status
 sair
 ```
@@ -60,7 +62,9 @@ Os clientes podem alternar mensagens: cada identificador mantém um pedido e
 historico independentes na memoria. `confirmar` e `cancelar` gravam o pedido e
 encerram sua sessao; falhas de persistencia deixam a sessao ativa. `status`
 mostra sessoes ativas e os pedidos recentes do banco. `sair` nao grava pedidos
-que ainda estejam em andamento.
+que ainda estejam em andamento. Pelo formato `cliente_id: mensagem`, o cliente
+pode enviar `status` para consultar o numero, total e situacao do ultimo pedido
+confirmado, mesmo sem uma sessao ativa.
 
 Para gas e agua, informe `com_casco` ou `sem_vasilhame` ao adicionar. Se omitir
 a opcao, o atendimento perguntara se ha botijao/galao vazio; essa confirmacao e

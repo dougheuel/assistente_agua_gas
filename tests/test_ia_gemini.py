@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from src.catalogo import Catalogo
 from src.ia_gemini import (
@@ -164,25 +164,90 @@ class IntencaoGeminiTests(unittest.TestCase):
         )
         with patch(
             "src.ia_gemini.urlopen",
-            side_effect=[TimeoutError("detalhe tecnico"), self.resposta_fake()],
-        ) as abrir:
+            side_effect=[
+                TimeoutError("timeout inicial"),
+                TimeoutError("timeout de retry"),
+                self.resposta_fake(),
+            ],
+        ) as abrir, patch("src.ia_gemini.time.sleep") as dormir:
             comando = interpretador.interpretar("catalogo", [], Catalogo())
 
         self.assertEqual(comando, "catalogo")
-        self.assertEqual(abrir.call_count, 2)
+        self.assertEqual(abrir.call_count, 3)
         self.assertIn("modelo-principal", abrir.call_args_list[0].args[0].full_url)
-        self.assertIn("modelo-reserva", abrir.call_args_list[1].args[0].full_url)
+        self.assertIn("modelo-principal", abrir.call_args_list[1].args[0].full_url)
+        self.assertIn("modelo-reserva", abrir.call_args_list[2].args[0].full_url)
+        self.assertEqual(dormir.call_count, 1)
 
     def test_timeout_sem_fallback_gera_erro_controlado(self) -> None:
         interpretador = InterpretadorGemini("chave-de-teste", timeout=3)
         with patch(
-            "src.ia_gemini.urlopen", side_effect=TimeoutError("detalhe tecnico")
-        ) as abrir:
+            "src.ia_gemini.urlopen",
+            side_effect=[
+                TimeoutError("detalhe tecnico"),
+                TimeoutError("detalhe tecnico"),
+            ],
+        ) as abrir, patch("src.ia_gemini.time.sleep") as dormir:
             with self.assertRaises(ErroGemini) as contexto:
                 interpretador.interpretar("catalogo", [], Catalogo())
 
-        self.assertEqual(abrir.call_count, 1)
+        self.assertEqual(abrir.call_count, 2)
+        self.assertEqual(dormir.call_count, 1)
         self.assertNotIn("detalhe tecnico", str(contexto.exception))
+
+    def test_timeout_do_env_e_passado_na_requisicao_e_tem_retry(self) -> None:
+        with (
+            patch.dict(os.environ, {"GEMINI_TIMEOUT": "20"}),
+            patch(
+                "src.ia_gemini.urlopen",
+                side_effect=[
+                    URLError(TimeoutError("read timed out")),
+                    self.resposta_fake(),
+                ],
+            ) as abrir,
+            patch("src.ia_gemini.time.sleep") as dormir,
+        ):
+            interpretador = InterpretadorGemini.from_environment("chave-de-teste")
+            comando = interpretador.interpretar("catalogo", [], Catalogo())
+
+        self.assertEqual(comando, "catalogo")
+        self.assertEqual(interpretador.timeout, 20)
+        self.assertEqual(abrir.call_count, 2)
+        self.assertEqual(
+            [chamada.kwargs["timeout"] for chamada in abrir.call_args_list],
+            [20, 20],
+        )
+        dormir.assert_called_once_with(1.5)
+
+    def test_falha_gemini_imprime_causa_real_antes_do_fallback(self) -> None:
+        erro_http = HTTPError(
+            "https://example.test",
+            404,
+            "modelo nao encontrado",
+            {},
+            io.BytesIO(b""),
+        )
+        interpretador = InterpretadorGemini(
+            "chave-de-teste",
+            modelo="modelo-invalido",
+            fallback_model="modelo-reserva",
+        )
+        with (
+            patch(
+                "src.ia_gemini.urlopen",
+                side_effect=[erro_http, self.resposta_fake()],
+            ),
+            patch("builtins.print") as imprimir,
+        ):
+            comando = interpretador.interpretar("catalogo", [], Catalogo())
+
+        self.assertEqual(comando, "catalogo")
+        imprimir.assert_called_once()
+        log = imprimir.call_args.args[0]
+        self.assertIn("model=modelo-invalido", log)
+        self.assertIn("timeout=30s", log)
+        self.assertIn("HTTPError", log)
+        self.assertIn("404", log)
 
     def test_configuracao_ambiental_define_timeout_e_fallback(self) -> None:
         with patch.dict(
@@ -193,6 +258,12 @@ class IntencaoGeminiTests(unittest.TestCase):
 
         self.assertEqual(interpretador.timeout, 5.5)
         self.assertEqual(interpretador.fallback_model, "modelo-reserva")
+
+    def test_timeout_padrao_e_trinta_segundos(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            interpretador = InterpretadorGemini.from_environment("chave-de-teste")
+
+        self.assertEqual(interpretador.timeout, 30)
 
 
 if __name__ == "__main__":

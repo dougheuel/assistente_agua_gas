@@ -47,7 +47,7 @@ class DatabaseTests(unittest.TestCase):
         )
         banco = Database(dsn="postgresql://localhost/teste")
         pedido = Pedido(
-            itens=[ItemPedido("agua_20l")],
+            itens=[ItemPedido("agua_20l", possui_vasilhame=True)],
             endereco="Rua A, 10",
             forma_pagamento="dinheiro",
             troco_para=Decimal("150.00"),

@@ -45,6 +45,14 @@ ESQUEMA_SQL = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS bairros_entrega (
+        nome_bairro TEXT PRIMARY KEY,
+        taxa_entrega NUMERIC(10, 2) NOT NULL DEFAULT 0
+            CHECK (taxa_entrega >= 0),
+        ativo BOOLEAN NOT NULL DEFAULT TRUE
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS pedidos (
         id BIGSERIAL PRIMARY KEY,
         cliente_id TEXT NOT NULL REFERENCES clientes(cliente_id),
@@ -106,7 +114,7 @@ class Database:
                 conexao.execute(comando)
 
     def semear_catalogo(self, catalogo: Catalogo) -> None:
-        """Insere dados JSON ausentes sem sobrescrever edicoes feitas no banco."""
+        """Sincroniza vasilhames e frete sem sobrescrever outros precos editados."""
         with self._conectar() as conexao:
             for produto in catalogo.listar_produtos():
                 conexao.execute(
@@ -114,7 +122,8 @@ class Database:
                     INSERT INTO produtos
                         (id, nome, categoria, preco_refil, preco_vasilhame)
                     VALUES (%s, %s, %s, %s, %s)
-                    ON CONFLICT (id) DO NOTHING
+                    ON CONFLICT (id) DO UPDATE
+                    SET preco_vasilhame = EXCLUDED.preco_vasilhame
                     """,
                     (
                         produto.id,
@@ -129,7 +138,8 @@ class Database:
                 INSERT INTO regras_comerciais
                     (id, taxa_entrega_padrao, desconto_combo_percentual)
                 VALUES (1, %s, %s)
-                ON CONFLICT (id) DO NOTHING
+                ON CONFLICT (id) DO UPDATE
+                SET taxa_entrega_padrao = EXCLUDED.taxa_entrega_padrao
                 """,
                 (
                     catalogo.taxa_entrega_padrao,
@@ -196,12 +206,12 @@ class Database:
                 "Pedido confirmado exige itens, endereco e forma de pagamento."
             )
         if pedido.status == "confirmado" and any(
-            catalogo.obter_produto(item.produto_id).categoria == "gas"
+            catalogo.obter_produto(item.produto_id).preco_vasilhame is not None
             and item.possui_vasilhame is None
             for item in pedido.itens
         ):
             raise ValueError(
-                "Pedido confirmado exige confirmar o vasilhame dos itens de gas."
+                "Pedido confirmado exige confirmar os vasilhames dos itens."
             )
 
         subtotal = pedido.calcular_subtotal(catalogo)

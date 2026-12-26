@@ -23,11 +23,10 @@ class ItemPedido:
     def calcular_subtotal(self, catalogo: Catalogo) -> Decimal:
         produto = catalogo.obter_produto(self.produto_id)
         valor_unitario = produto.preco_refil
-        if produto.categoria == "gas" and self.possui_vasilhame is False:
-            if produto.preco_vasilhame is None:
-                raise ValueError(
-                    f"O produto {produto.id} nao tem preco de vasilhame cadastrado."
-                )
+        if (
+            produto.preco_vasilhame is not None
+            and self.possui_vasilhame is False
+        ):
             valor_unitario += produto.preco_vasilhame
         return valor_unitario * self.quantidade
 

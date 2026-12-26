@@ -65,8 +65,8 @@ class HubTests(unittest.TestCase):
         self.hub = HubDeAtendimento(self.catalogo, self.persistencia)
 
     def test_sessoes_sao_isoladas_e_confirmacao_remove_somente_aquela_sessao(self):
-        self.hub.processar_mensagem("ana", "adicionar agua_20l 1")
-        self.hub.processar_mensagem("bia", "adicionar gas_p13 1")
+        self.hub.processar_mensagem("ana", "adicionar agua_20l 1 com_casco")
+        self.hub.processar_mensagem("bia", "adicionar gas_p13 1 com_casco")
         self.hub.processar_mensagem("ana", "endereco Rua A, 10")
         self.hub.processar_mensagem("ana", "pagamento pix")
 
@@ -86,7 +86,7 @@ class HubTests(unittest.TestCase):
         self.assertEqual(self.persistencia.pedidos[0][1].status, "cancelado")
 
     def test_falha_de_persistencia_mantem_a_sessao_ativa(self):
-        self.hub.processar_mensagem("ana", "adicionar agua_20l 1")
+        self.hub.processar_mensagem("ana", "adicionar agua_20l 1 com_casco")
         self.hub.processar_mensagem("ana", "endereco Rua A, 10")
         self.hub.processar_mensagem("ana", "pagamento pix")
         self.persistencia.falhar = True
@@ -206,7 +206,7 @@ class HubTests(unittest.TestCase):
         self.assertIn("confirmado", confirmacao)
         pedido_salvo = self.persistencia.pedidos[0][1]
         self.assertFalse(pedido_salvo.itens[0].possui_vasilhame)
-        self.assertEqual(pedido_salvo.calcular_subtotal(self.catalogo), Decimal("330.00"))
+        self.assertEqual(pedido_salvo.calcular_subtotal(self.catalogo), Decimal("290.00"))
 
     def test_com_casco_expresso_nao_fica_pendente(self):
         resposta = self.hub.processar_mensagem(
@@ -216,8 +216,23 @@ class HubTests(unittest.TestCase):
         self.assertNotIn("possui o casco", resposta)
         self.assertTrue(self.hub._sessoes["ana"].pedido.itens[0].possui_vasilhame)
 
+    def test_galao_sem_vasilhame_pergunta_e_adiciona_trinta_reais(self):
+        resposta = self.hub.processar_mensagem("ana", "adicionar agua_20l 1")
+        self.hub.processar_mensagem("ana", "endereco Rua A, 10")
+        self.hub.processar_mensagem("ana", "pagamento pix")
+
+        self.assertIn("galao vazio", resposta)
+        bloqueio = self.hub.processar_mensagem("ana", "confirmar")
+        self.assertIn("botijao/galao", bloqueio)
+
+        self.hub.processar_mensagem("ana", "casco nao")
+        self.hub.processar_mensagem("ana", "confirmar")
+
+        pedido = self.persistencia.pedidos[0][1]
+        self.assertEqual(pedido.calcular_subtotal(self.catalogo), Decimal("42.00"))
+
     def test_dinheiro_pergunta_troco_e_salva_valor_informado(self):
-        self.hub.processar_mensagem("ana", "adicionar agua_20l 1")
+        self.hub.processar_mensagem("ana", "adicionar agua_20l 1 com_casco")
         self.hub.processar_mensagem("ana", "endereco Rua A, 10")
         resposta = self.hub.processar_mensagem("ana", "pagamento dinheiro")
 
@@ -234,7 +249,7 @@ class HubTests(unittest.TestCase):
         )
 
     def test_pagamento_dinheiro_aceita_troco_no_mesmo_comando(self):
-        self.hub.processar_mensagem("ana", "adicionar agua_20l 1")
+        self.hub.processar_mensagem("ana", "adicionar agua_20l 1 com_casco")
         self.hub.processar_mensagem("ana", "endereco Rua A, 10")
 
         resposta = self.hub.processar_mensagem(

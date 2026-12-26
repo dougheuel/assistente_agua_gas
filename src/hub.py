@@ -104,7 +104,10 @@ class SessaoAtendimento:
         if not self.pedido.itens:
             return "Adicione ao menos um produto antes de confirmar."
         if self.tem_vasilhame_pendente(catalogo):
-            return "Confirme se possui casco vazio: responda 'casco sim' ou 'casco nao'."
+            return (
+                "Confirme se possui botijao/galao vazio para troca: "
+                "responda 'casco sim' ou 'casco nao'."
+            )
         if not self.pedido.endereco:
             return "Informe o endereco com 'endereco <rua e numero>'."
         if not self.pedido.forma_pagamento:
@@ -128,7 +131,8 @@ class SessaoAtendimento:
     def tem_vasilhame_pendente(self, catalogo: Catalogo) -> bool:
         return any(
             item.possui_vasilhame is None
-            and catalogo.obter_produto(item.produto_id).categoria == "gas"
+            and catalogo.obter_produto(item.produto_id).preco_vasilhame
+            is not None
             for item in self.pedido.itens
         )
 
@@ -190,8 +194,8 @@ class SessaoAtendimento:
         possui_vasilhame: bool | None = None
         if len(partes) == 3:
             opcao = partes[2].casefold()
-            if produto.categoria != "gas":
-                return "A opcao de vasilhame so se aplica a produtos de gas."
+            if produto.preco_vasilhame is None:
+                return "Este produto nao tem preco de vasilhame cadastrado."
             if opcao in {"com_casco", "com_vasilhame"}:
                 possui_vasilhame = True
             elif opcao == "sem_vasilhame":
@@ -210,9 +214,13 @@ class SessaoAtendimento:
             f"Adicionado: {quantidade} x {produto.nome}. "
             f"Subtotal do item: R$ {subtotal:.2f}."
         )
-        if produto.categoria == "gas" and possui_vasilhame is None:
+        if produto.preco_vasilhame is not None and possui_vasilhame is None:
+            nome_recipiente = (
+                "botijao" if produto.categoria == "gas" else "galao"
+            )
             resposta += (
-                " Antes de fechar, voce possui o casco vazio para troca? "
+                f" Antes de fechar, voce possui o {nome_recipiente} vazio "
+                "para troca? "
                 "Responda 'casco sim' ou 'casco nao'."
             )
         return resposta
@@ -290,7 +298,7 @@ class SessaoAtendimento:
 
     def _definir_vasilhame(self, resposta: str, catalogo: Catalogo) -> str:
         if not self.tem_vasilhame_pendente(catalogo):
-            return "Nao ha item de gas aguardando confirmacao de casco."
+            return "Nao ha recipiente aguardando confirmacao de vasilhame."
         resposta_normalizada = _normalizar_sem_acentos(resposta.strip())
         if resposta_normalizada in {"sim", "tenho", "possuo", "com_casco"}:
             possui_vasilhame = True
@@ -307,13 +315,14 @@ class SessaoAtendimento:
         for item in self.pedido.itens:
             if (
                 item.possui_vasilhame is None
-                and catalogo.obter_produto(item.produto_id).categoria == "gas"
+                and catalogo.obter_produto(item.produto_id).preco_vasilhame
+                is not None
             ):
                 item.possui_vasilhame = possui_vasilhame
 
         if possui_vasilhame:
-            return "Anotado: voce tem casco vazio para troca."
-        return "Anotado: sem casco; o valor do vasilhame sera incluido."
+            return "Anotado: voce tem recipiente vazio para troca."
+        return "Anotado: sem recipiente vazio; o valor do vasilhame sera incluido."
 
     def _resumo(self, catalogo: Catalogo) -> str:
         if not self.pedido.itens:
@@ -338,7 +347,7 @@ class SessaoAtendimento:
             ]
         )
         if self.tem_vasilhame_pendente(catalogo):
-            linhas.append("Falta confirmar se possui casco vazio para os itens de gas.")
+            linhas.append("Falta confirmar se possui botijao/galao vazio para troca.")
         if (
             self.pedido.forma_pagamento is not None
             and _normalizar_sem_acentos(self.pedido.forma_pagamento) == "dinheiro"

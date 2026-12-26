@@ -1,0 +1,27 @@
+{
+  "taxa_entrega_padrao": "5.00",
+  "desconto_combo_percentual": "5",
+  "produtos": [
+    {
+      "id": "gas_p13",
+      "nome": "Gas de cozinha P13",
+      "categoria": "gas",
+      "preco_refil": "110.00",
+      "preco_vasilhame": "220.00"
+    },
+    {
+      "id": "gas_p45",
+      "nome": "Gas de cozinha P45",
+      "categoria": "gas",
+      "preco_refil": "390.00",
+      "preco_vasilhame": "650.00"
+    },
+    {
+      "id": "agua_20l",
+      "nome": "Agua mineral 20 litros",
+      "categoria": "agua",
+      "preco_refil": "12.00",
+      "preco_vasilhame": null
+    }
+  ]
+}

@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <title>Painel de pedidos</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: #17212b;
+      background: #f3f6f7;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1rem clamp(1rem, 4vw, 2.5rem);
+      color: white;
+      background: #0f766e;
+    }
+    h1 { margin: 0; font-size: clamp(1.25rem, 4vw, 1.8rem); }
+    button, select { font: inherit; }
+    button {
+      min-height: 2.75rem;
+      padding: .6rem .9rem;
+      border: 0;
+      border-radius: .6rem;
+      color: white;
+      background: #0f766e;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(.92); }
+    button:focus-visible, select:focus-visible {
+      outline: 3px solid #f59e0b;
+      outline-offset: 2px;
+    }
+    header button { color: #0f766e; background: white; }
+    main { width: min(1120px, 100%); margin: 0 auto; padding: 1.25rem; }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: .75rem;
+      margin-bottom: 1.25rem;
+    }
+    .metric, .order-card {
+      border: 1px solid #e0e7e9;
+      border-radius: .9rem;
+      background: white;
+      box-shadow: 0 2px 8px #152b3a0b;
+    }
+    .metric { padding: .9rem 1rem; }
+    .metric span { display: block; color: #56636d; font-size: .85rem; }
+    .metric strong { display: block; margin-top: .2rem; font-size: 1.45rem; }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem;
+      margin-bottom: 1rem;
+    }
+    .toolbar label { display: flex; align-items: center; gap: .5rem; font-weight: 600; }
+    select {
+      min-height: 2.75rem;
+      max-width: 100%;
+      padding: .5rem 2rem .5rem .7rem;
+      border: 1px solid #bdc9ce;
+      border-radius: .6rem;
+      background: white;
+    }
+    #message { min-height: 1.5rem; color: #52616b; }
+    #orders { display: grid; gap: .9rem; }
+    .order-card { padding: 1rem; }
+    .order-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: .75rem;
+      padding-bottom: .7rem;
+      border-bottom: 1px solid #edf0f1;
+    }
+    .order-top h2 { margin: 0; font-size: 1.15rem; }
+    .order-time { display: block; margin-top: .2rem; color: #687780; font-size: .85rem; }
+    .badge { padding: .32rem .55rem; border-radius: 999px; background: #e8f2f1; font-size: .82rem; font-weight: 700; }
+    .badge[data-status="saiu_para_entrega"] { color: #8a4b08; background: #fff2d6; }
+    .badge[data-status="entregue"] { color: #17613a; background: #e0f4e8; }
+    .badge[data-status="cancelado"] { color: #943d3d; background: #fde9e8; }
+    .order-details { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem 1.2rem; padding: .9rem 0; }
+    .detail-label { color: #687780; font-size: .8rem; }
+    .detail-value { margin-top: .15rem; overflow-wrap: anywhere; }
+    .items { margin: .25rem 0 0; padding-left: 1.15rem; }
+    .order-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+    .total { font-size: 1.2rem; font-weight: 750; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .actions .cancel { color: #8e2d2d; background: #fde9e8; }
+    .empty { padding: 2rem 1rem; border: 1px dashed #bdc9ce; border-radius: .9rem; color: #52616b; text-align: center; }
+    footer { padding: 1.5rem 1rem; color: #687780; text-align: center; font-size: .8rem; }
+    @media (max-width: 760px) {
+      main { padding: 1rem; }
+      .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric:last-child { grid-column: 1 / -1; }
+    }
+    @media (max-width: 460px) {
+      header { align-items: flex-start; }
+      .summary { gap: .5rem; }
+      .metric { padding: .75rem; }
+      .metric strong { font-size: 1.25rem; }
+      .toolbar { align-items: stretch; flex-direction: column; }
+      .toolbar label { justify-content: space-between; }
+      .toolbar select { flex: 1; }
+      .order-details { grid-template-columns: 1fr; gap: .65rem; }
+      .order-bottom { align-items: stretch; flex-direction: column; }
+      .actions button { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Painel de pedidos</h1>
+    <button id="refresh" type="button">Atualizar</button>
+  </header>
+  <main>
+    <section class="summary" aria-label="Resumo de hoje">
+      <div class="metric"><span>Confirmados</span><strong id="count-confirmado">0</strong></div>
+      <div class="metric"><span>Saiu para entrega</span><strong id="count-saiu">0</strong></div>
+      <div class="metric"><span>Entregues</span><strong id="count-entregue">0</strong></div>
+      <div class="metric"><span>Cancelados</span><strong id="count-cancelado">0</strong></div>
+      <div class="metric"><span>Faturamento de hoje</span><strong id="revenue">R$ 0,00</strong></div>
+    </section>
+    <section class="toolbar" aria-label="Filtros de pedidos">
+      <label for="status-filter">
+        Filtrar por status
+        <select id="status-filter">
+          <option value="">Todos</option>
+          <option value="confirmado">Confirmado</option>
+          <option value="saiu_para_entrega">Saiu para entrega</option>
+          <option value="entregue">Entregue</option>
+        </select>
+      </label>
+      <span id="updated-at" aria-live="polite"></span>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="orders" aria-label="Pedidos"></section>
+  </main>
+  <footer>Painel sem autenticação: disponibilize somente em rede confiável.</footer>
+  <script>
+    const ordersElement = document.querySelector("#orders");
+    const messageElement = document.querySelector("#message");
+    const statusFilter = document.querySelector("#status-filter");
+    const statusLabels = {
+      confirmado: "Confirmado",
+      saiu_para_entrega: "Saiu para entrega",
+      entregue: "Entregue",
+      cancelado: "Cancelado"
+    };
+    const money = value => new Intl.NumberFormat("pt-BR", {
+      style: "currency", currency: "BRL"
+    }).format(Number(value || 0));
+    let loading = false;
+
+    function detail(label, value) {
+      const wrapper = document.createElement("div");
+      const title = document.createElement("div");
+      const content = document.createElement("div");
+      title.className = "detail-label";
+      title.textContent = label;
+      content.className = "detail-value";
+      content.textContent = value || "Não informado";
+      wrapper.append(title, content);
+      return wrapper;
+    }
+
+    function createOrderCard(order) {
+      const card = document.createElement("article");
+      card.className = "order-card";
+
+      const top = document.createElement("div");
+      top.className = "order-top";
+      const heading = document.createElement("div");
+      const number = document.createElement("h2");
+      number.textContent = `Pedido #${order.id}`;
+      const time = document.createElement("span");
+      time.className = "order-time";
+      time.textContent = new Date(order.criado_em).toLocaleString("pt-BR");
+      heading.append(number, time);
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.dataset.status = order.status;
+      badge.textContent = statusLabels[order.status] || order.status;
+      top.append(heading, badge);
+
+      const details = document.createElement("div");
+      details.className = "order-details";
+      details.append(
+        detail("Cliente / telefone", order.telefone || order.cliente_id),
+        detail("Endereço", order.endereco)
+      );
+      const itemsWrapper = document.createElement("div");
+      const itemsLabel = document.createElement("div");
+      itemsLabel.className = "detail-label";
+      itemsLabel.textContent = "Itens";
+      const itemsList = document.createElement("ul");
+      itemsList.className = "items";
+      for (const item of order.itens || []) {
+        const row = document.createElement("li");
+        row.textContent = `${item.quantidade} × ${item.nome} — ${money(item.subtotal)}`;
+        itemsList.append(row);
+      }
+      itemsWrapper.append(itemsLabel, itemsList);
+      details.append(
+        itemsWrapper,
+        detail("Pagamento", order.forma_pagamento),
+        detail("Troco para", order.troco_para == null ? "Não precisa" : money(order.troco_para))
+      );
+
+      const bottom = document.createElement("div");
+      bottom.className = "order-bottom";
+      const total = document.createElement("strong");
+      total.className = "total";
+      total.textContent = `Total: ${money(order.total)}`;
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      if (order.status === "confirmado") {
+        actions.append(actionButton(order.id, "saiu_para_entrega", "Saiu para entrega"));
+      } else if (order.status === "saiu_para_entrega") {
+        actions.append(actionButton(order.id, "entregue", "Entregue"));
+      }
+      if (order.status === "confirmado" || order.status === "saiu_para_entrega") {
+        actions.append(actionButton(order.id, "cancelado", "Cancelar", true));
+      }
+      bottom.append(total, actions);
+      card.append(top, details, bottom);
+      return card;
+    }
+
+    function actionButton(orderId, status, label, isCancel = false) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      if (isCancel) button.className = "cancel";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const response = await fetch(`/pedidos/${orderId}/status`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status })
+          });
+          if (!response.ok) throw new Error(await response.text());
+          await refreshPanel();
+        } catch (error) {
+          messageElement.textContent = `Não foi possível atualizar o pedido: ${error.message}`;
+          button.disabled = false;
+        }
+      });
+      return button;
+    }
+
+    async function refreshPanel() {
+      if (loading) return;
+      loading = true;
+      messageElement.textContent = "";
+      try {
+        const query = statusFilter.value
+          ? `?status=${encodeURIComponent(statusFilter.value)}`
+          : "";
+        const [ordersResponse, summaryResponse] = await Promise.all([
+          fetch(`/pedidos${query}`, { cache: "no-store" }),
+          fetch("/pedidos/resumo", { cache: "no-store" })
+        ]);
+        if (!ordersResponse.ok || !summaryResponse.ok) {
+          throw new Error("Falha ao carregar os pedidos do servidor.");
+        }
+        const [orders, summary] = await Promise.all([
+          ordersResponse.json(),
+          summaryResponse.json()
+        ]);
+        document.querySelector("#count-confirmado").textContent = summary.confirmados;
+        document.querySelector("#count-saiu").textContent = summary.saiu_para_entrega;
+        document.querySelector("#count-entregue").textContent = summary.entregues;
+        document.querySelector("#count-cancelado").textContent = summary.cancelados;
+        document.querySelector("#revenue").textContent = money(summary.faturamento_dia);
+        ordersElement.replaceChildren();
+        if (!orders.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty";
+          empty.textContent = "Nenhum pedido encontrado para este filtro.";
+          ordersElement.append(empty);
+        } else {
+          ordersElement.append(...orders.map(createOrderCard));
+        }
+        document.querySelector("#updated-at").textContent =
+          `Atualizado às ${new Date().toLocaleTimeString("pt-BR")}`;
+      } catch (error) {
+        messageElement.textContent = `Não foi possível atualizar: ${error.message}`;
+      } finally {
+        loading = false;
+      }
+    }
+
+    document.querySelector("#refresh").addEventListener("click", refreshPanel);
+    statusFilter.addEventListener("change", refreshPanel);
+    refreshPanel();
+    window.setInterval(refreshPanel, 10000);
+  </script>
+</body>
+</html>

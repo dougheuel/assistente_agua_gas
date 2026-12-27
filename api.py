@@ -9,7 +9,8 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from src.catalogo import Catalogo, FonteCatalogoPostgreSQL
@@ -32,6 +33,10 @@ class MensagemEntrada(BaseModel):
 class MensagemSaida(BaseModel):
     cliente_id: str
     resposta: str
+
+
+class AtualizarStatusEntrada(BaseModel):
+    status: str
 
 
 hub: HubDeAtendimento | None = None
@@ -79,3 +84,53 @@ def receber_mensagem(payload: MensagemEntrada):
         cliente_id=payload.cliente_id,
         resposta=resposta,
     )
+
+
+@app.get("/pedidos")
+def listar_pedidos(status: str | None = Query(default=None)):
+    if hub is None:
+        raise HTTPException(
+            status_code=503,
+            detail="O atendimento ainda nao foi inicializado.",
+        )
+    try:
+        return hub.persistencia.listar_pedidos(status=status, limite=50)
+    except ValueError as erro:
+        raise HTTPException(status_code=400, detail=str(erro)) from erro
+
+
+@app.get("/pedidos/resumo")
+def resumo_pedidos():
+    if hub is None:
+        raise HTTPException(
+            status_code=503,
+            detail="O atendimento ainda nao foi inicializado.",
+        )
+    return hub.persistencia.resumo_pedidos_hoje()
+
+
+@app.patch("/pedidos/{pedido_id}/status")
+def atualizar_status_pedido(
+    pedido_id: int, payload: AtualizarStatusEntrada
+):
+    if hub is None:
+        raise HTTPException(
+            status_code=503,
+            detail="O atendimento ainda nao foi inicializado.",
+        )
+    try:
+        pedido = hub.persistencia.atualizar_status_pedido(
+            pedido_id, payload.status
+        )
+    except ValueError as erro:
+        raise HTTPException(status_code=400, detail=str(erro)) from erro
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido nao encontrado.")
+    return pedido
+
+
+@app.get("/painel", response_class=HTMLResponse)
+def servir_painel():
+    caminho_painel = Path(__file__).resolve().parent / "templates" / "painel.html"
+    conteudo = caminho_painel.read_text(encoding="utf-8")
+    return HTMLResponse(content=conteudo, media_type="text/html; charset=utf-8")

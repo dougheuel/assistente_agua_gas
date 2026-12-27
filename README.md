@@ -43,6 +43,17 @@ principal falhar. O log `[ERRO GEMINI]` informa o modelo e o timeout usados.
 python main.py
 ```
 
+Para iniciar a API e abrir o painel em `http://127.0.0.1:8000/painel`:
+
+```powershell
+python -m uvicorn api:app --reload
+```
+
+O painel atualiza automaticamente a cada 10 segundos e permite acompanhar e
+avançar o status dos pedidos. A API e o painel ainda não têm autenticação;
+mantenha-os em localhost ou em uma rede privada confiável, sem exposição direta
+à internet.
+
 Cada mensagem de atendimento usa o formato `cliente_id: mensagem`. Exemplo:
 
 ```text
@@ -89,9 +100,11 @@ cadastrados os bairros atendidos e seus valores.
   `FonteCatalogo`.
 - `src/database.py`: cria as tabelas `clientes`, `produtos`,
   `regras_comerciais`, `bairros_entrega`, `pedidos` e `itens_pedido`, incluindo
-  migracoes idempotentes para endereco padrao e troco. O pedido e seus itens
-  sao gravados na mesma transacao; chaves estrangeiras e restricoes protegem a
-  consistencia.
+  migracoes idempotentes para endereco padrao, troco e status de entrega. O
+  pedido e seus itens sao gravados na mesma transacao; chaves estrangeiras e
+  restricoes protegem a consistencia.
+- `api.py` e `templates/painel.html`: API HTTP e painel responsivo de pedidos
+  sem framework front-end.
 - `src/hub.py`: gerencia sessoes efemeras e as descarta somente depois de
   persistir a confirmacao ou o cancelamento.
 - `main.py`: interface de terminal e consulta de status.

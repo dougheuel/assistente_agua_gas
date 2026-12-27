@@ -12,6 +12,13 @@ from dotenv import load_dotenv
 from src.catalogo import Catalogo, DadosCatalogo, Produto
 from src.pedido import Pedido
 
+STATUS_PEDIDO_PERMITIDOS = {
+    "confirmado",
+    "saiu_para_entrega",
+    "entregue",
+    "cancelado",
+}
+
 ESQUEMA_SQL = (
     """
     CREATE TABLE IF NOT EXISTS clientes (
@@ -60,7 +67,14 @@ ESQUEMA_SQL = (
         forma_pagamento TEXT,
         troco_para NUMERIC(10, 2)
             CHECK (troco_para IS NULL OR troco_para >= 0),
-        status TEXT NOT NULL CHECK (status IN ('confirmado', 'cancelado')),
+        status TEXT NOT NULL CHECK (
+            status IN (
+                'confirmado',
+                'saiu_para_entrega',
+                'entregue',
+                'cancelado'
+            )
+        ),
         subtotal NUMERIC(10, 2) NOT NULL CHECK (subtotal >= 0),
         desconto NUMERIC(10, 2) NOT NULL CHECK (desconto >= 0),
         taxa_entrega NUMERIC(10, 2) NOT NULL CHECK (taxa_entrega >= 0),
@@ -72,6 +86,21 @@ ESQUEMA_SQL = (
     ALTER TABLE pedidos
     ADD COLUMN IF NOT EXISTS troco_para NUMERIC(10, 2)
         CHECK (troco_para IS NULL OR troco_para >= 0)
+    """,
+    """
+    ALTER TABLE pedidos
+    DROP CONSTRAINT IF EXISTS pedidos_status_check
+    """,
+    """
+    ALTER TABLE pedidos
+    ADD CONSTRAINT pedidos_status_check CHECK (
+        status IN (
+            'confirmado',
+            'saiu_para_entrega',
+            'entregue',
+            'cancelado'
+        )
+    )
     """,
     """
     CREATE TABLE IF NOT EXISTS itens_pedido (
@@ -296,19 +325,114 @@ class Database:
 
         return pedido_id
 
-    def listar_pedidos(self, limite: int = 20) -> list[dict[str, Any]]:
+    def listar_pedidos(
+        self, status: str | None = None, limite: int = 50
+    ) -> list[dict[str, Any]]:
         if limite <= 0:
             raise ValueError("O limite deve ser maior que zero.")
+        if status is not None and status not in STATUS_PEDIDO_PERMITIDOS:
+            raise ValueError("Status de pedido invalido.")
         with self._conectar() as conexao:
-            return conexao.execute(
-                """
-                SELECT id, cliente_id, status, total, criado_em
+            filtro_status = "WHERE status = %s" if status else ""
+            parametros = (status, limite) if status else (limite,)
+            pedidos = conexao.execute(
+                f"""
+                SELECT id, cliente_id, endereco, forma_pagamento, troco_para,
+                       total, status, criado_em
                 FROM pedidos
+                {filtro_status}
                 ORDER BY criado_em DESC, id DESC
                 LIMIT %s
                 """,
-                (limite,),
+                parametros,
             ).fetchall()
+
+            if not pedidos:
+                return []
+
+            itens_por_pedido: dict[int, list[dict[str, Any]]] = {
+                pedido["id"]: [] for pedido in pedidos
+            }
+            itens = conexao.execute(
+                """
+                SELECT ip.pedido_id, p.nome, ip.quantidade, ip.subtotal
+                FROM itens_pedido AS ip
+                JOIN produtos AS p ON p.id = ip.produto_id
+                WHERE ip.pedido_id = ANY(%s)
+                ORDER BY ip.pedido_id, ip.id
+                """,
+                (list(itens_por_pedido),),
+            ).fetchall()
+            for item in itens:
+                itens_por_pedido[item["pedido_id"]].append(
+                    {
+                        "nome": item["nome"],
+                        "quantidade": item["quantidade"],
+                        "subtotal": item["subtotal"],
+                    }
+                )
+
+        for pedido in pedidos:
+            pedido["telefone"] = pedido["cliente_id"]
+            pedido["itens"] = itens_por_pedido[pedido["id"]]
+        return pedidos
+
+    def atualizar_status_pedido(
+        self, pedido_id: int, novo_status: str
+    ) -> dict[str, Any] | None:
+        if novo_status not in STATUS_PEDIDO_PERMITIDOS:
+            raise ValueError("Status de pedido invalido.")
+
+        with self._conectar() as conexao:
+            pedido = conexao.execute(
+                """
+                UPDATE pedidos
+                SET status = %s
+                WHERE id = %s
+                RETURNING id, cliente_id, endereco, forma_pagamento,
+                          troco_para, total, status, criado_em
+                """,
+                (novo_status, pedido_id),
+            ).fetchone()
+            if pedido is None:
+                return None
+
+            pedido["itens"] = conexao.execute(
+                """
+                SELECT p.nome, ip.quantidade, ip.subtotal
+                FROM itens_pedido AS ip
+                JOIN produtos AS p ON p.id = ip.produto_id
+                WHERE ip.pedido_id = %s
+                ORDER BY ip.id
+                """,
+                (pedido_id,),
+            ).fetchall()
+            pedido["telefone"] = pedido["cliente_id"]
+            return pedido
+
+    def resumo_pedidos_hoje(self) -> dict[str, Any]:
+        with self._conectar() as conexao:
+            resumo = conexao.execute(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE status = 'confirmado') AS confirmados,
+                    COUNT(*) FILTER (
+                        WHERE status = 'saiu_para_entrega'
+                    ) AS saiu_para_entrega,
+                    COUNT(*) FILTER (WHERE status = 'entregue') AS entregues,
+                    COUNT(*) FILTER (WHERE status = 'cancelado') AS cancelados,
+                    COALESCE(
+                        SUM(total) FILTER (
+                            WHERE status <> 'cancelado'
+                              AND criado_em >= CURRENT_DATE
+                              AND criado_em < CURRENT_DATE + INTERVAL '1 day'
+                        ),
+                        0
+                    ) AS faturamento_dia
+                FROM pedidos
+                """
+            ).fetchone()
+        return resumo
 
     def buscar_memoria_cliente(self, cliente_id: str) -> dict[str, Any] | None:
         with self._conectar() as conexao:

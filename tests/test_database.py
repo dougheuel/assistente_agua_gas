@@ -36,6 +36,116 @@ class ConexaoFake:
 
 
 class DatabaseTests(unittest.TestCase):
+    def test_lista_pedidos_com_filtro_e_itens(self) -> None:
+        conexao = ConexaoFake(
+            [
+                ResultadoFake(
+                    linhas=[
+                        {
+                            "id": 31,
+                            "cliente_id": "5591999999999",
+                            "endereco": "Rua A, 10",
+                            "forma_pagamento": "dinheiro",
+                            "troco_para": Decimal("150.00"),
+                            "total": Decimal("122.00"),
+                            "status": "confirmado",
+                            "criado_em": "2026-12-27T10:00:00-03:00",
+                        }
+                    ]
+                ),
+                ResultadoFake(
+                    linhas=[
+                        {
+                            "pedido_id": 31,
+                            "nome": "Gas P13",
+                            "quantidade": 1,
+                            "subtotal": Decimal("110.00"),
+                        }
+                    ]
+                ),
+            ]
+        )
+        banco = Database(dsn="postgresql://localhost/teste")
+
+        with patch.object(banco, "_conectar", return_value=conexao):
+            pedidos = banco.listar_pedidos(status="confirmado")
+
+        self.assertEqual(len(pedidos), 1)
+        self.assertEqual(pedidos[0]["telefone"], "5591999999999")
+        self.assertEqual(pedidos[0]["itens"][0]["nome"], "Gas P13")
+        self.assertEqual(pedidos[0]["itens"][0]["quantidade"], 1)
+        self.assertEqual(pedidos[0]["troco_para"], Decimal("150.00"))
+        self.assertIn("ORDER BY criado_em DESC, id DESC", conexao.consultas[0][0])
+        self.assertEqual(conexao.consultas[0][1], ("confirmado", 50))
+        self.assertEqual(conexao.consultas[1][1], ([31],))
+
+    def test_lista_pedidos_rejeita_status_invalido(self) -> None:
+        banco = Database(dsn="postgresql://localhost/teste")
+
+        with (
+            patch.object(banco, "_conectar") as conectar,
+            self.assertRaises(ValueError),
+        ):
+            banco.listar_pedidos(status="em_andamento")
+
+        conectar.assert_not_called()
+
+    def test_atualiza_status_e_retorna_pedido_com_itens(self) -> None:
+        conexao = ConexaoFake(
+            [
+                ResultadoFake(
+                    linha={
+                        "id": 31,
+                        "cliente_id": "5591999999999",
+                        "endereco": "Rua A, 10",
+                        "forma_pagamento": "pix",
+                        "troco_para": None,
+                        "total": Decimal("122.00"),
+                        "status": "saiu_para_entrega",
+                        "criado_em": "2026-12-27T10:00:00-03:00",
+                    }
+                ),
+                ResultadoFake(
+                    linhas=[
+                        {
+                            "nome": "Gas P13",
+                            "quantidade": 1,
+                            "subtotal": Decimal("110.00"),
+                        }
+                    ]
+                ),
+            ]
+        )
+        banco = Database(dsn="postgresql://localhost/teste")
+
+        with patch.object(banco, "_conectar", return_value=conexao):
+            pedido = banco.atualizar_status_pedido(31, "saiu_para_entrega")
+
+        self.assertEqual(pedido["status"], "saiu_para_entrega")
+        self.assertEqual(pedido["itens"][0]["nome"], "Gas P13")
+        self.assertEqual(conexao.consultas[0][1], ("saiu_para_entrega", 31))
+        self.assertEqual(conexao.consultas[1][1], (31,))
+
+    def test_atualizar_status_rejeita_status_invalido(self) -> None:
+        banco = Database(dsn="postgresql://localhost/teste")
+
+        with (
+            patch.object(banco, "_conectar") as conectar,
+            self.assertRaises(ValueError),
+        ):
+            banco.atualizar_status_pedido(31, "em_andamento")
+
+        conectar.assert_not_called()
+
+    def test_atualizar_status_retorna_none_para_pedido_inexistente(self) -> None:
+        conexao = ConexaoFake([ResultadoFake(linha=None)])
+        banco = Database(dsn="postgresql://localhost/teste")
+
+        with patch.object(banco, "_conectar", return_value=conexao):
+            pedido = banco.atualizar_status_pedido(999, "entregue")
+
+        self.assertIsNone(pedido)
+
     def test_pedido_salva_troco_para_no_resumo_persistido(self) -> None:
         conexao = ConexaoFake(
             [

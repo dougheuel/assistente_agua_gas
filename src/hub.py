@@ -85,6 +85,19 @@ RESPOSTAS_VASILHAME_NAO = {
 
 
 class PersistenciaPedidos(Protocol):
+    def listar_pedidos(
+        self, status: str | None = None, limite: int = 50
+    ) -> list[dict[str, Any]]:
+        """Retorna pedidos recentes, opcionalmente filtrados por status."""
+
+    def atualizar_status_pedido(
+        self, pedido_id: int, novo_status: str
+    ) -> dict[str, Any] | None:
+        """Atualiza o status e retorna o pedido completo, se encontrado."""
+
+    def resumo_pedidos_hoje(self) -> dict[str, Any]:
+        """Retorna contagens por status e faturamento do dia."""
+
     def salvar_pedido(
         self, cliente_id: str, pedido: Pedido, catalogo: Catalogo
     ) -> int:
